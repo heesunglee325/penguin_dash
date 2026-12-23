@@ -1,0 +1,1531 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>펭귄 질주 - Penguin Dash</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@700;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1CB5E8;
+      font-family: 'Noto Sans KR', 'Jua', sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .hud-badge {
+      background: linear-gradient(135deg, #7C3AED 0%, #5B21B6 100%);
+      box-shadow: 0 6px 18px rgba(46, 16, 101, 0.35), inset 0 1px 0 rgba(255,255,255,0.28);
+      border: 2px solid rgba(255,255,255,0.2);
+    }
+    .game-btn {
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    .game-btn:active {
+      transform: scale(0.94);
+    }
+    .dpad-btn {
+      background: rgba(255, 255, 255, 0.25);
+      backdrop-filter: blur(6px);
+      border: 2px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 4px 12px rgba(0, 80, 120, 0.25);
+      color: #fff;
+      font-weight: 900;
+    }
+    .dpad-btn:active, .dpad-btn.active {
+      background: rgba(255, 255, 255, 0.5);
+      transform: scale(0.92);
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.6); opacity: 0; }
+      70% { transform: scale(1.08); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .pop-in {
+      animation: popIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes floatY {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-8px); }
+    }
+    .float-y {
+      animation: floatY 2.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+
+  <!-- 게임 캔버스 -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- 좌상단 간단한 조작 안내 (데스크톱) -->
+  <div class="fixed top-3 left-3 z-20 hidden md:flex items-center gap-1.5 bg-white/80 backdrop-blur-sm text-sky-900 text-xs font-bold px-3 py-2 rounded-xl shadow-sm border border-white/90 pointer-events-none">
+    <span>조작: 방향키 ↑↓←→ / WASD</span>
+    <span class="text-sky-400">•</span>
+    <span>R 재시작</span>
+  </div>
+
+  <!-- 상단 보라색 HUD 배지 (참고 이미지 1 스타일) -->
+  <div class="fixed top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 sm:gap-3">
+    <div class="hud-badge rounded-2xl px-4 sm:px-5 py-2 flex items-center gap-3 sm:gap-4 text-white">
+      <div class="text-center min-w-[50px]">
+        <div id="hudTime" class="text-xl sm:text-2xl font-black leading-none tabular-nums">0:00</div>
+        <div class="text-[11px] sm:text-xs font-bold text-purple-200 mt-1">시간</div>
+      </div>
+      <div class="w-px h-8 bg-white/25"></div>
+      <div class="text-center min-w-[50px]">
+        <div id="hudScore" class="text-xl sm:text-2xl font-black leading-none tabular-nums">0</div>
+        <div class="text-[11px] sm:text-xs font-bold text-purple-200 mt-1">점수</div>
+      </div>
+      <div class="w-px h-8 bg-white/25"></div>
+      <div class="text-center min-w-[60px]">
+        <div id="hudStage" class="text-xl sm:text-2xl font-black leading-none tabular-nums">1 / 30</div>
+        <div class="text-[11px] sm:text-xs font-bold text-purple-200 mt-1">스테이지</div>
+      </div>
+    </div>
+
+    <!-- 우측 보조 버튼: 다시시작 & 사운드 -->
+    <button id="restartBtn" title="현재 스테이지 다시 시작" class="game-btn hud-badge rounded-xl w-11 h-11 flex items-center justify-center text-white text-lg cursor-pointer">
+      ↺
+    </button>
+    <button id="soundBtn" title="소리 켜기/끄기" class="game-btn hud-badge rounded-xl w-11 h-11 flex items-center justify-center text-white text-lg cursor-pointer">
+      🔊
+    </button>
+  </div>
+
+  <!-- 하단 스테이지 안내 배지 (짧게 표시) -->
+  <div id="stageToast" class="fixed top-24 left-1/2 -translate-x-1/2 z-20 pointer-events-none opacity-0 transition-opacity duration-300">
+    <div class="bg-white/90 text-sky-700 font-black px-5 py-1.5 rounded-full shadow-lg border-2 border-sky-300 text-sm sm:text-base">
+      스테이지 1 출발!
+    </div>
+  </div>
+
+  <!-- 조작 가이드 (PC용, 하단 좌측) -->
+  <div class="fixed bottom-4 left-4 z-20 hidden md:flex items-center gap-2 bg-white/20 backdrop-blur-md border border-white/40 rounded-xl px-3 py-2 text-white text-xs font-bold pointer-events-none">
+    <span>방향키 / WASD 이동</span>
+    <span class="opacity-60">|</span>
+    <span>파란 얼음 = 고속 슬라이드!</span>
+  </div>
+
+  <!-- 모바일/마우스용 가상 방향키 (D-Pad) -->
+  <div id="dpad" class="fixed bottom-4 right-4 z-20 grid grid-cols-3 grid-rows-3 gap-1.5 w-36 h-36 sm:w-40 sm:h-40 md:opacity-80 hover:opacity-100 transition-opacity">
+    <div></div>
+    <button data-dir="up" class="dpad-btn rounded-xl flex items-center justify-center text-xl">▲</button>
+    <div></div>
+    <button data-dir="left" class="dpad-btn rounded-xl flex items-center justify-center text-xl">◀</button>
+    <div class="rounded-xl bg-white/10 border border-white/20"></div>
+    <button data-dir="right" class="dpad-btn rounded-xl flex items-center justify-center text-xl">▶</button>
+    <div></div>
+    <button data-dir="down" class="dpad-btn rounded-xl flex items-center justify-center text-xl">▼</button>
+    <div></div>
+  </div>
+
+  <!-- 시작 화면 오버레이 -->
+  <div id="startOverlay" class="fixed inset-0 z-30 flex items-center justify-center bg-sky-900/35 backdrop-blur-[2px] p-4">
+    <div class="pop-in bg-white/95 rounded-3xl p-6 sm:p-8 max-w-md w-full text-center shadow-2xl border-4 border-sky-200">
+      <div class="text-5xl sm:text-6xl mb-2 float-y">🐧</div>
+      <h1 class="text-3xl sm:text-4xl font-black text-sky-600 tracking-tight mb-2">펭귄 질주</h1>
+      <p class="text-slate-600 font-bold text-sm sm:text-base mb-5 leading-relaxed">
+        눈 블록과 빠른 <span class="text-cyan-500">파란 얼음</span> 위를 미끄러져<br />
+        선물을 모으고 <span class="text-rose-500">30개의 스테이지</span>를 완주하세요!
+      </p>
+      <div class="bg-sky-50 rounded-2xl p-3 mb-5 text-xs sm:text-sm text-slate-600 font-bold space-y-1 text-left">
+        <div>🎁 <b>선물</b>: +10 보너스 점수</div>
+        <div>🧊 <b>파란 얼음</b>: 밟으면 훨씬 빠르게 질주!</div>
+        <div>🪨 <b>돌 / 🌲 나무</b>: 부딪히면 튕겨나요</div>
+        <div>🌊 <b>바다</b>: <u>몸 전체</u>가 빠지면 시작 라인으로 리셋!</div>
+      </div>
+      <button id="playBtn" class="game-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-purple-600 text-white font-black text-xl shadow-lg cursor-pointer hover:brightness-110">
+        게임 시작!
+      </button>
+    </div>
+  </div>
+
+  <!-- 스테이지 클리어 배너 (1~29) -->
+  <div id="stageClearOverlay" class="fixed inset-0 z-30 hidden items-center justify-center bg-sky-900/30 backdrop-blur-[2px] p-4">
+    <div class="pop-in bg-white/95 rounded-3xl p-6 sm:p-7 max-w-sm w-full text-center shadow-2xl border-4 border-emerald-300">
+      <div class="text-5xl mb-2">🎉</div>
+      <h2 id="clearTitle" class="text-2xl sm:text-3xl font-black text-emerald-600 mb-1">스테이지 1 클리어!</h2>
+      <p class="text-slate-500 font-bold text-sm mb-4">요정들이 응원하고 있어요!</p>
+      <div class="flex justify-center gap-4 mb-5 bg-emerald-50 rounded-2xl py-3">
+        <div>
+          <div class="text-xs text-emerald-700 font-bold">현재 점수</div>
+          <div id="clearScore" class="text-2xl font-black text-emerald-600">0</div>
+        </div>
+        <div class="w-px bg-emerald-200"></div>
+        <div>
+          <div class="text-xs text-emerald-700 font-bold">누적 시간</div>
+          <div id="clearTime" class="text-2xl font-black text-emerald-600">0:00</div>
+        </div>
+      </div>
+      <button id="nextStageBtn" class="game-btn w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-black text-lg shadow-lg cursor-pointer hover:brightness-110">
+        다음 스테이지 →
+      </button>
+    </div>
+  </div>
+
+  <!-- 30스테이지 올 클리어 오버레이: clear!!!! -->
+  <div id="victoryOverlay" class="fixed inset-0 z-40 hidden items-center justify-center bg-sky-900/45 backdrop-blur-sm p-4">
+    <div class="pop-in bg-white/95 rounded-3xl p-7 sm:p-10 max-w-lg w-full text-center shadow-2xl border-4 border-yellow-300">
+      <div class="text-6xl mb-2 float-y">🏆</div>
+      <div class="text-5xl sm:text-6xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-rose-500 via-amber-500 to-violet-600 mb-2">
+        clear!!!!
+      </div>
+      <p class="text-slate-600 font-bold text-base sm:text-lg mb-5">
+        축하합니다! 30개 스테이지를 모두 완주했습니다!
+      </p>
+      <div class="flex justify-center gap-6 mb-6 bg-amber-50 rounded-2xl py-4 border-2 border-amber-200">
+        <div>
+          <div class="text-xs text-amber-700 font-bold">최종 점수</div>
+          <div id="finalScore" class="text-3xl font-black text-amber-600">0</div>
+        </div>
+        <div class="w-px bg-amber-200"></div>
+        <div>
+          <div class="text-xs text-amber-700 font-bold">최종 시간</div>
+          <div id="finalTime" class="text-3xl font-black text-amber-600">0:00</div>
+        </div>
+      </div>
+      <button id="playAgainBtn" class="game-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 text-white font-black text-xl shadow-lg cursor-pointer hover:brightness-110">
+        다시 도전하기!
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // 1. 기본 설정 및 상수
+      // ============================================================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const TILE_SIZE = 128;
+      const TOTAL_STAGES = 30;
+      const PENGUIN_RADIUS = 16;
+      const PENGUIN_DRAW_SCALE = 0.95;
+
+      // 스테이지별 고유 테마 30종 (1~30 스테이지 전부 다른 디자인!)
+      const STAGE_THEMES = [
+        { name: '시원한 북극', bg1: '#24C6F9', bg2: '#1CB5E8', snow1: '#FFFFFF', snow2: '#E5F0F6', snowSide: '#D1E4EE', ice1: '#7CEAF8', ice2: '#36C5DF', iceSide: '#0EA5C6', startA: '#22C55E', finishA: '#EF4444' },
+        { name: '🎃 할로윈 밤', bg1: '#2E1065', bg2: '#1E1B4B', snow1: '#FDBA74', snow2: '#FB923C', snowSide: '#C2410C', ice1: '#C084FC', ice2: '#9333EA', iceSide: '#6B21A8', startA: '#F97316', finishA: '#A855F7' },
+        { name: '☁️ 천국', bg1: '#BAE6FD', bg2: '#E0F2FE', snow1: '#FFFFFF', snow2: '#FEF9C3', snowSide: '#FDE047', ice1: '#FEF08A', ice2: '#FACC15', iceSide: '#CA8A04', startA: '#FACC15', finishA: '#38BDF8' },
+        { name: '🔥 지옥', bg1: '#7F1D1D', bg2: '#450A0A', snow1: '#FCA5A5', snow2: '#EF4444', snowSide: '#991B1B', ice1: '#FDE047', ice2: '#F97316', iceSide: '#C2410C', startA: '#F97316', finishA: '#EF4444' },
+        { name: '📢 엄마의 잔소리', bg1: '#BE123C', bg2: '#881337', snow1: '#FFE4E6', snow2: '#FECDD3', snowSide: '#FB7185', ice1: '#F472B6', ice2: '#DB2777', iceSide: '#9D174D', startA: '#EC4899', finishA: '#E11D48' },
+        { name: '📝 시험 망함', bg1: '#334155', bg2: '#0F172A', snow1: '#F8FAFC', snow2: '#CBD5E1', snowSide: '#64748B', ice1: '#FCA5A5', ice2: '#EF4444', iceSide: '#991B1B', startA: '#64748B', finishA: '#EF4444' },
+        { name: '👾 게임 렉', bg1: '#052E16', bg2: '#022C22', snow1: '#BBF7D0', snow2: '#4ADE80', snowSide: '#16A34A', ice1: '#2DD4BF', ice2: '#0D9488', iceSide: '#115E59', startA: '#22C55E', finishA: '#14B8A6' },
+        { name: '😱 월요일 아침', bg1: '#312E81', bg2: '#1E1B4B', snow1: '#E0E7FF', snow2: '#C7D2FE', snowSide: '#6366F1', ice1: '#818CF8', ice2: '#4F46E5', iceSide: '#3730A3', startA: '#6366F1', finishA: '#EC4899' },
+        { name: '🍓 딸기 뷔페', bg1: '#EC4899', bg2: '#BE185D', snow1: '#FFF1F2', snow2: '#FCE7F3', snowSide: '#F9A8D4', ice1: '#FDE68A', ice2: '#F472B6', iceSide: '#BE185D', startA: '#F43F5E', finishA: '#FACC15' },
+        { name: '🌌 우주 탈출', bg1: '#09090B', bg2: '#1E1B4B', snow1: '#E2E8F0', snow2: '#94A3B8', snowSide: '#475569', ice1: '#38BDF8', ice2: '#818CF8', iceSide: '#3730A3', startA: '#38BDF8', finishA: '#FACC15' },
+        { name: '🦖 공룡 시대', bg1: '#365314', bg2: '#1A2E05', snow1: '#D9F99D', snow2: '#A3E635', snowSide: '#4D7C0F', ice1: '#FDBA74', ice2: '#EA580C', iceSide: '#9A3412', startA: '#84CC16', finishA: '#EA580C' },
+        { name: '🏜️ 한여름 사막', bg1: '#F59E0B', bg2: '#B45309', snow1: '#FEF3C7', snow2: '#FCD34D', snowSide: '#D97706', ice1: '#7DD3FC', ice2: '#0284C7', iceSide: '#0369A1', startA: '#F59E0B', finishA: '#0EA5E9' },
+        { name: '🌊 깊은 심해', bg1: '#0C4A6E', bg2: '#082F49', snow1: '#E0F2FE', snow2: '#7DD3FC', snowSide: '#0284C7', ice1: '#5EEAD4', ice2: '#0F766E', iceSide: '#115E59', startA: '#06B6D4', finishA: '#14B8A6' },
+        { name: '🍬 캔디 랜드', bg1: '#F472B6', bg2: '#C084FC', snow1: '#FDF2F8', snow2: '#FBCFE8', snowSide: '#F472B6', ice1: '#A5F3FC', ice2: '#22D3EE', iceSide: '#0891B2', startA: '#EC4899', finishA: '#22D3EE' },
+        { name: '💻 코딩 버그', bg1: '#020617', bg2: '#0F172A', snow1: '#D1FAE5', snow2: '#6EE7B7', snowSide: '#059669', ice1: '#4ADE80', ice2: '#16A34A', iceSide: '#14532D', startA: '#10B981', finishA: '#EF4444' },
+        { name: '💸 통장 잔고 0원', bg1: '#475569', bg2: '#1E293B', snow1: '#F1F5F9', snow2: '#CBD5E1', snowSide: '#64748B', ice1: '#94A3B8', ice2: '#475569', iceSide: '#334155', startA: '#94A3B8', finishA: '#F59E0B' },
+        { name: '🍕 치킨 & 피자', bg1: '#EA580C', bg2: '#9A3412', snow1: '#FFEDD5', snow2: '#FED7AA', snowSide: '#FB923C', ice1: '#FEF08A', ice2: '#EAB308', iceSide: '#A16207', startA: '#F97316', finishA: '#EF4444' },
+        { name: '🌸 벚꽃 엔딩', bg1: '#F9A8D4', bg2: '#F472B6', snow1: '#FFF1F2', snow2: '#FFE4E6', snowSide: '#FDA4AF', ice1: '#FBCFE8', ice2: '#DB2777', iceSide: '#9D174D', startA: '#FB7185', finishA: '#F472B6' },
+        { name: '🍦 민트 초코', bg1: '#0D9488', bg2: '#115E59', snow1: '#CCFBF1', snow2: '#5EEAD4', snowSide: '#14B8A6', ice1: '#78350F', ice2: '#451A03', iceSide: '#292524', startA: '#2DD4BF', finishA: '#92400E' },
+        { name: '🧪 독성 늪지대', bg1: '#4C1D95', bg2: '#2E1065', snow1: '#ECFCCB', snow2: '#A3E635', snowSide: '#65A30D', ice1: '#E879F9', ice2: '#C026D3', iceSide: '#86198F', startA: '#84CC16', finishA: '#D946EF' },
+        { name: '🏛️ 고대 유적', bg1: '#78716C', bg2: '#44403C', snow1: '#F5F5F4', snow2: '#D6D3D1', snowSide: '#78716C', ice1: '#FDE68A', ice2: '#D97706', iceSide: '#92400E', startA: '#A8A29E', finishA: '#F59E0B' },
+        { name: '⚡ 천둥 번개', bg1: '#1E293B', bg2: '#020617', snow1: '#E2E8F0', snow2: '#94A3B8', snowSide: '#475569', ice1: '#FEF08A', ice2: '#EAB308', iceSide: '#A16207', startA: '#FACC15', finishA: '#38BDF8' },
+        { name: '🌈 무지개 다리', bg1: '#6366F1', bg2: '#EC4899', snow1: '#FFFFFF', snow2: '#E0E7FF', snowSide: '#A5B4FC', ice1: '#FDE047', ice2: '#34D399', iceSide: '#059669', startA: '#F43F5E', finishA: '#8B5CF6' },
+        { name: '🛌 이불 밖은 위험해', bg1: '#92400E', bg2: '#451A03', snow1: '#FEF3C7', snow2: '#FDE68A', snowSide: '#D97706', ice1: '#FED7AA', ice2: '#FB923C', iceSide: '#C2410C', startA: '#F59E0B', finishA: '#EA580C' },
+        { name: '☕ 카페인 과다', bg1: '#451A03', bg2: '#292524', snow1: '#FEF3C7', snow2: '#D6D3D1', snowSide: '#78716C', ice1: '#B45309', ice2: '#78350F', iceSide: '#451A03', startA: '#D97706', finishA: '#F59E0B' },
+        { name: '🎤 노래방 100점', bg1: '#701A75', bg2: '#4A044E', snow1: '#FAE8FF', snow2: '#F0ABFC', snowSide: '#C026D3', ice1: '#38BDF8', ice2: '#0284C7', iceSide: '#0369A1', startA: '#E879F9', finishA: '#38BDF8' },
+        { name: '🚦 지각 위기', bg1: '#991B1B', bg2: '#7F1D1D', snow1: '#FEF2F2', snow2: '#FECACA', snowSide: '#EF4444', ice1: '#FEF08A', ice2: '#FACC15', iceSide: '#CA8A04', startA: '#22C55E', finishA: '#EF4444' },
+        { name: '🎮 네온 오락실', bg1: '#09090B', bg2: '#3B0764', snow1: '#F5D0FE', snow2: '#D946EF', snowSide: '#86198F', ice1: '#67E8F9', ice2: '#06B6D4', iceSide: '#0E7490', startA: '#F0ABFC', finishA: '#22D3EE' },
+        { name: '👑 황금 궁전', bg1: '#A16207', bg2: '#713F12', snow1: '#FEFCE8', snow2: '#FEF08A', snowSide: '#CA8A04', ice1: '#FDE047', ice2: '#F59E0B', iceSide: '#B45309', startA: '#FACC15', finishA: '#FFFFFF' },
+        { name: '🏆 최종 결전!', bg1: '#0F172A', bg2: '#4C1D95', snow1: '#FFFFFF', snow2: '#E9D5FF', snowSide: '#9333EA', ice1: '#FDE047', ice2: '#F43F5E', iceSide: '#BE123C', startA: '#FACC15', finishA: '#EF4444' }
+      ];
+
+      function getStageTheme(stageNum) {
+        return STAGE_THEMES[(stageNum - 1) % STAGE_THEMES.length];
+      }
+
+      // UI 엘리먼트
+      const hudTime = document.getElementById('hudTime');
+      const hudScore = document.getElementById('hudScore');
+      const hudStage = document.getElementById('hudStage');
+      const stageToast = document.getElementById('stageToast');
+      const startOverlay = document.getElementById('startOverlay');
+      const stageClearOverlay = document.getElementById('stageClearOverlay');
+      const victoryOverlay = document.getElementById('victoryOverlay');
+      const clearTitle = document.getElementById('clearTitle');
+      const clearScore = document.getElementById('clearScore');
+      const clearTime = document.getElementById('clearTime');
+      const finalScore = document.getElementById('finalScore');
+      const finalTime = document.getElementById('finalTime');
+
+      // ============================================================
+      // 2. Web Audio API 효과음 합성기 (외부 파일 없음)
+      // ============================================================
+      let audioCtx = null;
+      let soundEnabled = true;
+
+      function ensureAudio() {
+        if (!soundEnabled) return null;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freqStart, freqEnd, duration, type = 'sine', vol = 0.14) {
+        const ac = ensureAudio();
+        if (!ac) return;
+        const now = ac.currentTime;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      function sfxGift() {
+        playTone(660, 1046, 0.14, 'triangle', 0.15);
+      }
+      function sfxIceBoost() {
+        playTone(520, 880, 0.18, 'sine', 0.11);
+      }
+      function sfxBump() {
+        playTone(170, 95, 0.12, 'square', 0.08);
+      }
+      function sfxSplash() {
+        playTone(300, 70, 0.32, 'sawtooth', 0.12);
+      }
+      function sfxStageClear() {
+        const notes = [523, 659, 784, 1046];
+        notes.forEach((n, i) => {
+          setTimeout(() => playTone(n, n * 1.01, 0.22, 'triangle', 0.15), i * 95);
+        });
+      }
+      function sfxVictory() {
+        const notes = [523, 659, 784, 1046, 784, 1046, 1318];
+        notes.forEach((n, i) => {
+          setTimeout(() => playTone(n, n * 1.02, 0.28, 'triangle', 0.16), i * 110);
+        });
+      }
+
+      // ============================================================
+      // 3. 시드 난수 생성기 (30개 스테이지를 매번 일정하게 생성)
+      // ============================================================
+      function createRNG(seed) {
+        let s = seed >>> 0;
+        return () => {
+          s = (s * 1664525 + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      }
+
+      // ============================================================
+      // 4. 스테이지 생성기 (1 ~ 30, 100% 클리어 가능 보장)
+      // ============================================================
+      function generateStage(stageNum) {
+        const rng = createRNG(stageNum * 7919 + 2026);
+        const tileMap = new Map(); // "gx,gy" -> { gx, gy, type: 'snow'|'ice' }
+        const obstacles = [];      // { x, y, r, type: 'rock'|'tree', seed }
+        const gifts = [];          // { x, y, r, style: 'round'|'square', color, ribbon, collected }
+
+        const setTile = (gx, gy, type = 'snow') => {
+          const key = `${gx},${gy}`;
+          const existing = tileMap.get(key);
+          if (!existing || (existing.type === 'snow' && type === 'ice')) {
+            tileMap.set(key, { gx, gy, type });
+          }
+        };
+
+        // 시작 위치 (0,0) ~ (0,1)
+        setTile(0, 0, 'snow');
+        setTile(0, 1, 'snow');
+        const startPos = {
+          x: 0.5 * TILE_SIZE,
+          y: 0.55 * TILE_SIZE
+        };
+
+        // 스테이지 길이는 점점 길어짐
+        const targetLength = 9 + Math.floor(stageNum * 0.75);
+        let cx = 0;
+        let cy = 1;
+        const mainPath = [{ gx: 0, gy: 0 }, { gx: 0, gy: 1 }];
+
+        // 아래로 내려가면서 좌우로 굽이치는 연결 경로 생성
+        for (let step = 0; step < targetLength; step++) {
+          const progress = step / Math.max(1, targetLength - 1);
+          const canGoSide = step >= 1 && step < targetLength - 1 && Math.abs(cx) < 5;
+          const sideChance = Math.min(0.88, 0.62 + stageNum * 0.01);
+
+          if (canGoSide && rng() < sideChance) {
+            const dir = cx >= 4 ? -1 : cx <= -4 ? 1 : (rng() < 0.5 ? -1 : 1);
+            const runLen = 2 + Math.floor(rng() * 2); // 2~3칸씩 크게 좌우로 꺾기
+            for (let k = 0; k < runLen; k++) {
+              cx += dir;
+              const isIce = step > 1 && rng() < Math.min(0.45, 0.18 + stageNum * 0.008);
+              setTile(cx, cy, isIce ? 'ice' : 'snow');
+              mainPath.push({ gx: cx, gy: cy });
+            }
+          }
+
+          cy += 1;
+          const makeIceLane = progress > 0.18 && progress < 0.85 && rng() < Math.min(0.55, 0.22 + stageNum * 0.01);
+          setTile(cx, cy, makeIceLane ? 'ice' : 'snow');
+          mainPath.push({ gx: cx, gy: cy });
+
+          // 스테이지 초반~중반에는 넓은 구간을 추가해 쾌적하게, 후반은 좁은 다리도 섞기
+          const widenChance = stageNum <= 6 ? 0.65 : Math.max(0.28, 0.62 - stageNum * 0.012);
+          if (rng() < widenChance) {
+            const side = rng() < 0.5 ? -1 : 1;
+            setTile(cx + side, cy, 'snow');
+            if (stageNum >= 2 && rng() < 0.55) {
+              setTile(cx - side, cy, 'snow');
+            }
+          }
+        }
+
+        // 도착 라인 (마지막 타일 바로 아래에 깔끔한 직선 2칸)
+        cy += 1;
+        setTile(cx, cy, 'snow');
+        const finishGx = cx;
+        const finishGy = cy;
+        cy += 1;
+        setTile(cx, cy, 'snow');
+
+        const finishPos = {
+          x: (finishGx + 0.5) * TILE_SIZE,
+          y: (finishGy + 0.52) * TILE_SIZE
+        };
+
+        // 빠른 검색용 메인 경로 집합 (이곳에는 장애물을 절대 놓지 않아 100% 클리어 보장!)
+        const mainSet = new Set(mainPath.map(p => `${p.gx},${p.gy}`));
+        mainSet.add(`${finishGx},${finishGy}`);
+        mainSet.add(`${finishGx},${finishGy + 1}`);
+
+        // 선물 색상 팔레트 (참고 이미지 1, 2 스타일)
+        const giftPalettes = [
+          { style: 'round', color: '#8E44AD', ribbon: '#EF4444' },  // 보라 원형 + 빨간 리본
+          { style: 'square', color: '#F97316', ribbon: '#9333EA' }, // 주황 사각 + 보라 리본
+          { style: 'round', color: '#EF4444', ribbon: '#FACC15' },  // 빨강 원형 + 노란 리본
+          { style: 'square', color: '#EC4899', ribbon: '#FFFFFF' }, // 핑크 사각 + 흰 리본
+        ];
+
+        // 장애물 및 선물 배치
+        const allTiles = Array.from(tileMap.values());
+        for (const tile of allTiles) {
+          const key = `${tile.gx},${tile.gy}`;
+          const centerX = (tile.gx + 0.5) * TILE_SIZE;
+          const centerY = (tile.gy + 0.5) * TILE_SIZE;
+
+          // 시작 / 도착 근처 비워두기
+          if (tile.gy <= 1 || tile.gy >= finishGy - 1) continue;
+
+          if (!mainSet.has(key)) {
+            // 옆 타일: 돌/나무 장애물 또는 보너스 선물
+            const roll = rng();
+            if (roll < Math.min(0.42, 0.20 + stageNum * 0.008)) {
+              const isTree = rng() < 0.55;
+              obstacles.push({
+                x: centerX + (rng() - 0.5) * 18,
+                y: centerY + (rng() - 0.5) * 18,
+                r: isTree ? 34 : 28,
+                type: isTree ? 'tree' : 'rock',
+                seed: rng() * 100
+              });
+            } else if (roll < 0.72) {
+              const pal = giftPalettes[Math.floor(rng() * giftPalettes.length)];
+              gifts.push({
+                x: centerX + (rng() - 0.5) * 26,
+                y: centerY + (rng() - 0.5) * 26,
+                r: 17,
+                style: pal.style,
+                color: pal.color,
+                ribbon: pal.ribbon,
+                collected: false,
+                bobOffset: rng() * Math.PI * 2
+              });
+            }
+          } else {
+            // 메인 경로 위에는 가끔 선물만 배치 (길 막기 금지!)
+            if (rng() < 0.26) {
+              const pal = giftPalettes[Math.floor(rng() * giftPalettes.length)];
+              gifts.push({
+                x: centerX + (rng() - 0.5) * 22,
+                y: centerY + (rng() - 0.5) * 22,
+                r: 17,
+                style: pal.style,
+                color: pal.color,
+                ribbon: pal.ribbon,
+                collected: false,
+                bobOffset: rng() * Math.PI * 2
+              });
+            }
+          }
+        }
+
+        return {
+          stageNum,
+          tiles: allTiles,
+          tileMap,
+          obstacles,
+          gifts,
+          startPos,
+          finishPos,
+          finishGx,
+          finishGy
+        };
+      }
+
+      // ============================================================
+      // 5. 게임 상태 변수
+      // ============================================================
+      let gameState = 'title'; // 'title' | 'playing' | 'drowning' | 'stageClear' | 'victory'
+      let currentStageNum = 1;
+      let stageData = null;
+      let score = 0;
+      let elapsedSeconds = 0;
+      let lastFrameTime = 0;
+      let toastTimer = 0;
+      let onIceSoundCooldown = 0;
+      let wasOnIce = false;
+
+      // 펭귄 객체
+      const penguin = {
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        angle: Math.PI / 2, // 아래쪽(남쪽)을 바라보며 시작
+        radius: PENGUIN_RADIUS,
+        flapPhase: 0,
+        drownTimer: 0,
+        drownVx: 0,
+        drownVy: 0
+      };
+
+      // 카메라
+      const cam = { x: 0, y: 0 };
+
+      // 파티클 & 물방울 & 꽃가루
+      let particles = [];
+      let ripples = [];
+      let confetti = [];
+
+      // 입력 상태
+      const keys = { up: false, down: false, left: false, right: false };
+      let dragActive = false;
+      let dragOrigin = { x: 0, y: 0 };
+      let dragVec = { x: 0, y: 0 };
+
+      // ============================================================
+      // 6. 유틸리티 함수
+      // ============================================================
+      function formatTime(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${m}:${r.toString().padStart(2, '0')}`;
+      }
+
+      function showToast(text) {
+        stageToast.firstElementChild.textContent = text;
+        stageToast.style.opacity = '1';
+        toastTimer = 2.0;
+      }
+
+      function updateHUD() {
+        hudTime.textContent = formatTime(elapsedSeconds);
+        hudScore.textContent = score;
+        hudStage.textContent = `${currentStageNum} / ${TOTAL_STAGES}`;
+      }
+
+      function loadStage(num) {
+        currentStageNum = num;
+        stageData = generateStage(num);
+        stageData.theme = getStageTheme(num);
+        resetPenguinToStart();
+        particles = [];
+        confetti = [];
+        updateHUD();
+        showToast(`스테이지 ${num} : ${stageData.theme.name}!`);
+      }
+
+      function resetPenguinToStart() {
+        penguin.x = stageData.startPos.x;
+        penguin.y = stageData.startPos.y;
+        penguin.vx = 0;
+        penguin.vy = 0;
+        penguin.angle = Math.PI / 2;
+        penguin.drownTimer = 0;
+        cam.x = penguin.x;
+        cam.y = penguin.y + 90;
+        wasOnIce = false;
+        if (gameState === 'drowning') gameState = 'playing';
+      }
+
+      function spawnBurst(x, y, colors, count = 12, speed = 130) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = speed * (0.4 + Math.random() * 0.8);
+          particles.push({
+            x, y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            life: 0.45 + Math.random() * 0.35,
+            maxLife: 0.8,
+            size: 4 + Math.random() * 5,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            gravity: 0
+          });
+        }
+      }
+
+      function spawnConfetti(count = 75) {
+        const colors = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899', '#FFFFFF'];
+        for (let i = 0; i < count; i++) {
+          confetti.push({
+            x: Math.random() * canvas.width,
+            y: -20 - Math.random() * canvas.height * 0.5,
+            vx: (Math.random() - 0.5) * 140,
+            vy: 140 + Math.random() * 190,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 10,
+            w: 8 + Math.random() * 6,
+            h: 5 + Math.random() * 5,
+            color: colors[Math.floor(Math.random() * colors.length)]
+          });
+        }
+      }
+
+      // ============================================================
+      // 7. 핵심 충돌 판정: 너그러운 바다 판정 (참고 이미지 5 요구사항)
+      //    펭귄의 원형 몸통이 눈/얼음 타일과 단 1px라도 겹치면 안전!
+      //    몸 전체가 바다에 빠졌을 때만 true(익사) 반환.
+      // ============================================================
+      function getPenguinTileStatus(px, py, r) {
+        const minGx = Math.floor((px - r) / TILE_SIZE);
+        const maxGx = Math.floor((px + r) / TILE_SIZE);
+        const minGy = Math.floor((py - r) / TILE_SIZE);
+        const maxGy = Math.floor((py + r) / TILE_SIZE);
+
+        let onAnyTile = false;
+        let onIce = false;
+
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          for (let gy = minGy; gy <= maxGy; gy++) {
+            const tile = stageData.tileMap.get(`${gx},${gy}`);
+            if (!tile) continue;
+
+            // 타일 사각형과 펭귄 원형 몸통의 최단 거리 검사
+            const tx = gx * TILE_SIZE;
+            const ty = gy * TILE_SIZE;
+            const closestX = Math.max(tx, Math.min(px, tx + TILE_SIZE));
+            const closestY = Math.max(ty, Math.min(py, ty + TILE_SIZE));
+            const dx = px - closestX;
+            const dy = py - closestY;
+
+            // 타일과 조금이라도 겹치면 안전!
+            if (dx * dx + dy * dy <= r * r) {
+              onAnyTile = true;
+              // 중심부가 얼음 타일 위에 있을 때 고속 슬라이드 발동
+              if (
+                tile.type === 'ice' &&
+                px >= tx && px <= tx + TILE_SIZE &&
+                py >= ty && py <= ty + TILE_SIZE
+              ) {
+                onIce = true;
+              }
+            }
+          }
+        }
+
+        return { inOcean: !onAnyTile, onIce };
+      }
+
+      // ============================================================
+      // 8. 리사이즈 & 입력 이벤트 바인딩
+      // ============================================================
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+        canvas.style.width = window.innerWidth + 'px';
+        canvas.style.height = window.innerHeight + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      const keyMap = {
+        ArrowUp: 'up', KeyW: 'up',
+        ArrowDown: 'down', KeyS: 'down',
+        ArrowLeft: 'left', KeyA: 'left',
+        ArrowRight: 'right', KeyD: 'right'
+      };
+      window.addEventListener('keydown', (e) => {
+        if (keyMap[e.code]) {
+          keys[keyMap[e.code]] = true;
+          e.preventDefault();
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        if (keyMap[e.code]) {
+          keys[keyMap[e.code]] = false;
+        }
+      });
+
+      // 가상 방향키 (터치 & 마우스)
+      document.querySelectorAll('#dpad [data-dir]').forEach(btn => {
+        const dir = btn.dataset.dir;
+        const press = (e) => {
+          e.preventDefault();
+          ensureAudio();
+          keys[dir] = true;
+          btn.classList.add('active');
+        };
+        const release = (e) => {
+          e.preventDefault();
+          keys[dir] = false;
+          btn.classList.remove('active');
+        };
+        btn.addEventListener('pointerdown', press);
+        btn.addEventListener('pointerup', release);
+        btn.addEventListener('pointerleave', release);
+        btn.addEventListener('pointercancel', release);
+      });
+
+      // 캔버스 드래그 조작
+      canvas.addEventListener('pointerdown', (e) => {
+        if (gameState !== 'playing') return;
+        ensureAudio();
+        dragActive = true;
+        dragOrigin = { x: e.clientX, y: e.clientY };
+        dragVec = { x: 0, y: 0 };
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!dragActive) return;
+        const dx = e.clientX - dragOrigin.x;
+        const dy = e.clientY - dragOrigin.y;
+        const len = Math.hypot(dx, dy);
+        if (len > 8) {
+          const cap = Math.min(1, len / 45);
+          dragVec.x = (dx / len) * cap;
+          dragVec.y = (dy / len) * cap;
+        } else {
+          dragVec.x = 0;
+          dragVec.y = 0;
+        }
+      });
+      const endDrag = () => {
+        dragActive = false;
+        dragVec.x = 0;
+        dragVec.y = 0;
+      };
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+
+      // 버튼 이벤트
+      document.getElementById('playBtn').addEventListener('click', () => {
+        ensureAudio();
+        startOverlay.classList.add('hidden');
+        gameState = 'playing';
+        elapsedSeconds = 0;
+        score = 0;
+        loadStage(1);
+      });
+
+      document.getElementById('restartBtn').addEventListener('click', () => {
+        ensureAudio();
+        if (gameState === 'title') return;
+        stageClearOverlay.classList.add('hidden');
+        stageClearOverlay.classList.remove('flex');
+        victoryOverlay.classList.add('hidden');
+        victoryOverlay.classList.remove('flex');
+        gameState = 'playing';
+        loadStage(currentStageNum);
+      });
+
+      document.getElementById('soundBtn').addEventListener('click', (e) => {
+        soundEnabled = !soundEnabled;
+        e.currentTarget.textContent = soundEnabled ? '🔊' : '🔇';
+      });
+
+      document.getElementById('nextStageBtn').addEventListener('click', () => {
+        ensureAudio();
+        stageClearOverlay.classList.add('hidden');
+        stageClearOverlay.classList.remove('flex');
+        gameState = 'playing';
+        loadStage(currentStageNum + 1);
+      });
+
+      document.getElementById('playAgainBtn').addEventListener('click', () => {
+        ensureAudio();
+        victoryOverlay.classList.add('hidden');
+        victoryOverlay.classList.remove('flex');
+        score = 0;
+        elapsedSeconds = 0;
+        gameState = 'playing';
+        loadStage(1);
+      });
+
+      // ============================================================
+      // 9. 게임 업데이트 루프
+      // ============================================================
+      function update(dt) {
+        if (toastTimer > 0) {
+          toastTimer -= dt;
+          if (toastTimer <= 0) stageToast.style.opacity = '0';
+        }
+        if (onIceSoundCooldown > 0) onIceSoundCooldown -= dt;
+
+        // 바다 물결 생성
+        if (Math.random() < dt * 3.5) {
+          ripples.push({
+            x: cam.x + (Math.random() - 0.5) * window.innerWidth * 1.2,
+            y: cam.y + (Math.random() - 0.5) * window.innerHeight * 1.2,
+            r: 8,
+            maxR: 38 + Math.random() * 28,
+            alpha: 0.45
+          });
+        }
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          ripples[i].r += dt * 30;
+          ripples[i].alpha -= dt * 0.28;
+          if (ripples[i].alpha <= 0) ripples.splice(i, 1);
+        }
+
+        // 파티클 업데이트
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += (p.gravity || 0) * dt;
+          p.life -= dt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        // 꽃가루 업데이트
+        for (let i = confetti.length - 1; i >= 0; i--) {
+          const c = confetti[i];
+          c.x += c.vx * dt;
+          c.y += c.vy * dt;
+          c.rot += c.vrot * dt;
+          if (c.y > window.innerHeight + 30) {
+            if (gameState === 'victory' || gameState === 'stageClear') {
+              c.y = -15;
+              c.x = Math.random() * window.innerWidth;
+            } else {
+              confetti.splice(i, 1);
+            }
+          }
+        }
+
+        if (gameState === 'playing') {
+          elapsedSeconds += dt;
+          hudTime.textContent = formatTime(elapsedSeconds);
+
+          // 입력 벡터 계산
+          let ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+          let iy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+          if (dragActive && (dragVec.x !== 0 || dragVec.y !== 0)) {
+            ix = dragVec.x;
+            iy = dragVec.y;
+          }
+          const ilen = Math.hypot(ix, iy);
+          if (ilen > 1) { ix /= ilen; iy /= ilen; }
+
+          const status = getPenguinTileStatus(penguin.x, penguin.y, penguin.radius);
+
+          if (status.inOcean) {
+            // 펭귄 몸 전체가 바다에 빠짐!
+            gameState = 'drowning';
+            penguin.drownTimer = 1.15;
+            penguin.drownVx = penguin.vx * 0.25;
+            penguin.drownVy = penguin.vy * 0.25;
+            sfxSplash();
+            spawnBurst(penguin.x, penguin.y, ['#FFFFFF', '#CFFAFE', '#7DD3FC'], 16, 150);
+            showToast('풍덩! 시작 라인으로 돌아갑니다!');
+            return;
+          }
+
+          // 눈 vs 파란 얼음 속도/마찰력 차이
+          const onIce = status.onIce;
+          if (onIce && !wasOnIce && onIceSoundCooldown <= 0) {
+            sfxIceBoost();
+            onIceSoundCooldown = 0.45;
+          }
+          wasOnIce = onIce;
+
+          const accel = onIce ? 3200 : 2300;
+          const maxSpeed = onIce ? 980 : 620;
+          const friction = onIce ? 0.965 : 0.89;
+
+          penguin.vx += ix * accel * dt;
+          penguin.vy += iy * accel * dt;
+
+          // 프레임 독립 마찰 적용
+          const dragPow = Math.pow(friction, dt * 60);
+          penguin.vx *= dragPow;
+          penguin.vy *= dragPow;
+
+          // 최대 속도 제한
+          const sp = Math.hypot(penguin.vx, penguin.vy);
+          if (sp > maxSpeed) {
+            penguin.vx = (penguin.vx / sp) * maxSpeed;
+            penguin.vy = (penguin.vy / sp) * maxSpeed;
+          }
+
+          penguin.x += penguin.vx * dt;
+          penguin.y += penguin.vy * dt;
+
+          // 파란 얼음 위에서는 반짝이는 얼음 트레일 생성
+          if (onIce && sp > 70 && Math.random() < 0.7) {
+            particles.push({
+              x: penguin.x + (Math.random() - 0.5) * 18,
+              y: penguin.y + (Math.random() - 0.5) * 18,
+              vx: -penguin.vx * 0.12 + (Math.random() - 0.5) * 25,
+              vy: -penguin.vy * 0.12 + (Math.random() - 0.5) * 25,
+              life: 0.35,
+              maxLife: 0.35,
+              size: 4 + Math.random() * 4,
+              color: '#E0F7FA',
+              gravity: 0
+            });
+          }
+
+          // 바라보는 방향 부드럽게 회전
+          if (sp > 20) {
+            const targetAngle = Math.atan2(penguin.vy, penguin.vx);
+            let diff = targetAngle - penguin.angle;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            penguin.angle += diff * Math.min(1, dt * 11);
+          }
+
+          // 날개 퍼덕임 애니메이션
+          penguin.flapPhase += dt * (4 + sp * 0.045);
+
+          // 장애물 충돌 (돌 & 나무) -> 부드럽게 튕겨내기
+          for (const obs of stageData.obstacles) {
+            const dx = penguin.x - obs.x;
+            const dy = penguin.y - obs.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = penguin.radius + obs.r * 0.78;
+            if (dist < minDist && dist > 0.001) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              penguin.x = obs.x + nx * minDist;
+              penguin.y = obs.y + ny * minDist;
+              const vn = penguin.vx * nx + penguin.vy * ny;
+              if (vn < 0) {
+                penguin.vx -= 1.55 * vn * nx;
+                penguin.vy -= 1.55 * vn * ny;
+                sfxBump();
+                spawnBurst(obs.x + nx * obs.r * 0.7, obs.y + ny * obs.r * 0.7, ['#FFFFFF', '#E2E8F0'], 5, 90);
+              }
+            }
+          }
+
+          // 선물 획득 (+10점)
+          for (const g of stageData.gifts) {
+            if (g.collected) continue;
+            const dist = Math.hypot(penguin.x - g.x, penguin.y - g.y);
+            if (dist < penguin.radius + g.r + 6) {
+              g.collected = true;
+              score += 10;
+              hudScore.textContent = score;
+              sfxGift();
+              spawnBurst(g.x, g.y, [g.color, g.ribbon, '#FDE047', '#FFFFFF'], 14, 155);
+            }
+          }
+
+          // 도착 라인 통과 체크
+          if (Math.hypot(penguin.x - stageData.finishPos.x, penguin.y - stageData.finishPos.y) < 58 ||
+              (Math.abs(penguin.x - stageData.finishPos.x) < TILE_SIZE * 0.45 &&
+               penguin.y >= stageData.finishPos.y - 10)) {
+            if (currentStageNum >= TOTAL_STAGES) {
+              // 30스테이지 올 클리어!
+              gameState = 'victory';
+              sfxVictory();
+              spawnConfetti(110);
+              finalScore.textContent = score;
+              finalTime.textContent = formatTime(elapsedSeconds);
+              victoryOverlay.classList.remove('hidden');
+              victoryOverlay.classList.add('flex');
+            } else {
+              // 스테이지 클리어
+              gameState = 'stageClear';
+              sfxStageClear();
+              spawnConfetti(65);
+              clearTitle.textContent = `스테이지 ${currentStageNum} 클리어!`;
+              clearScore.textContent = score;
+              clearTime.textContent = formatTime(elapsedSeconds);
+              stageClearOverlay.classList.remove('hidden');
+              stageClearOverlay.classList.add('flex');
+            }
+          }
+
+          // 부드러운 카메라 추적
+          cam.x += (penguin.x - cam.x) * Math.min(1, dt * 6.5);
+          cam.y += ((penguin.y + 85) - cam.y) * Math.min(1, dt * 6.5);
+        } else if (gameState === 'drowning') {
+          penguin.drownTimer -= dt;
+          penguin.x += penguin.drownVx * dt;
+          penguin.y += penguin.drownVy * dt;
+          if (Math.random() < dt * 16) {
+            particles.push({
+              x: penguin.x + (Math.random() - 0.5) * 26,
+              y: penguin.y + (Math.random() - 0.5) * 20,
+              vx: (Math.random() - 0.5) * 25,
+              vy: -55 - Math.random() * 45,
+              life: 0.65,
+              maxLife: 0.65,
+              size: 4 + Math.random() * 5,
+              color: 'rgba(255,255,255,0.85)',
+              gravity: -30
+            });
+          }
+          if (penguin.drownTimer <= 0) {
+            resetPenguinToStart();
+          }
+        }
+      }
+
+      // ============================================================
+      // 10. 그리기 함수들 (참고 이미지 5장 디테일 반영)
+      // ============================================================
+      function drawRoundedRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+      }
+
+      function drawTile(tile) {
+        const x = tile.gx * TILE_SIZE;
+        const y = tile.gy * TILE_SIZE;
+        const pad = 2;
+        const w = TILE_SIZE - pad * 2;
+        const h = TILE_SIZE - pad * 2;
+        const theme = (stageData && stageData.theme) || STAGE_THEMES[0];
+
+        if (tile.type === 'ice') {
+          // 고속 얼음 블록 (테마 색상 적용)
+          ctx.fillStyle = theme.iceSide;
+          drawRoundedRect(x + pad, y + pad + 8, w, h, 20);
+          ctx.fill();
+
+          const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+          grad.addColorStop(0, theme.ice1);
+          grad.addColorStop(0.5, theme.ice1);
+          grad.addColorStop(1, theme.ice2);
+          ctx.fillStyle = grad;
+          drawRoundedRect(x + pad, y + pad, w, h, 20);
+          ctx.fill();
+
+          // 얼음 광택 사선 하이라이트
+          ctx.save();
+          drawRoundedRect(x + pad, y + pad, w, h, 20);
+          ctx.clip();
+          ctx.fillStyle = 'rgba(255,255,255,0.28)';
+          ctx.beginPath();
+          ctx.moveTo(x + 18, y + h);
+          ctx.lineTo(x + 48, y + h);
+          ctx.lineTo(x + w, y + 20);
+          ctx.lineTo(x + w, y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(x + 5, y + 60);
+          ctx.lineTo(x + 55, y + 5);
+          ctx.lineTo(x + 74, y + 5);
+          ctx.lineTo(x + 5, y + 82);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+          ctx.lineWidth = 2;
+          drawRoundedRect(x + pad + 1, y + pad + 1, w - 2, h - 2, 19);
+          ctx.stroke();
+        } else {
+          // 기본 블록 (테마 색상 적용)
+          ctx.fillStyle = theme.snowSide;
+          drawRoundedRect(x + pad, y + pad + 9, w, h, 22);
+          ctx.fill();
+
+          const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+          grad.addColorStop(0, theme.snow1);
+          grad.addColorStop(0.75, theme.snow1);
+          grad.addColorStop(1, theme.snow2);
+          ctx.fillStyle = grad;
+          drawRoundedRect(x + pad, y + pad, w, h, 22);
+          ctx.fill();
+
+          // 은은한 눈 결 하이라이트
+          ctx.fillStyle = 'rgba(255,255,255,0.45)';
+          ctx.beginPath();
+          ctx.ellipse(x + w * 0.35, y + h * 0.3, w * 0.24, h * 0.14, -0.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function drawStripedBanner(centerX, centerY, colorA, colorB) {
+        const halfW = TILE_SIZE * 0.44;
+        const poleTopY = centerY - 22;
+        const poleBotY = centerY + 14;
+
+        // 줄무늬 리본
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(centerX - halfW, poleTopY + 2);
+        ctx.lineTo(centerX + halfW, poleTopY + 2);
+        ctx.lineTo(centerX + halfW - 6, poleTopY + 22);
+        ctx.lineTo(centerX - halfW + 6, poleTopY + 22);
+        ctx.closePath();
+        ctx.clip();
+
+        ctx.fillStyle = colorB;
+        ctx.fillRect(centerX - halfW, poleTopY, halfW * 2, 26);
+        ctx.fillStyle = colorA;
+        for (let sx = -halfW - 20; sx < halfW + 40; sx += 22) {
+          ctx.beginPath();
+          ctx.moveTo(centerX + sx, poleTopY + 24);
+          ctx.lineTo(centerX + sx + 11, poleTopY + 24);
+          ctx.lineTo(centerX + sx + 22, poleTopY);
+          ctx.lineTo(centerX + sx + 11, poleTopY);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 양쪽 검은 기둥 (비스듬히 꽂힌 형태)
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(centerX - halfW - 6, poleTopY - 4);
+        ctx.lineTo(centerX - halfW + 10, poleBotY + 10);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(centerX + halfW + 6, poleTopY - 4);
+        ctx.lineTo(centerX + halfW - 10, poleBotY + 10);
+        ctx.stroke();
+      }
+
+      function drawElves(centerX, centerY, t) {
+        const colors = ['#EF4444', '#FACC15', '#22C55E', '#8B5CF6', '#F97316'];
+        const offsets = [
+          { x: -34, y: 34 },
+          { x: 0,   y: 38 },
+          { x: 34,  y: 34 },
+          { x: -20, y: 66 },
+          { x: 20,  y: 66 }
+        ];
+        offsets.forEach((o, i) => {
+          const ex = centerX + o.x;
+          const ey = centerY + o.y + Math.sin(t * 6 + i * 1.4) * 3;
+          ctx.save();
+          ctx.translate(ex, ey);
+          // 팔 흔들기
+          const wave = Math.sin(t * 9 + i) * 0.4;
+          ctx.strokeStyle = colors[i];
+          ctx.lineWidth = 6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-10, -2);
+          ctx.lineTo(-16, -12 + wave * 6);
+          ctx.moveTo(10, -2);
+          ctx.lineTo(16, -12 - wave * 6);
+          ctx.stroke();
+
+          // 몸통
+          ctx.fillStyle = colors[i];
+          ctx.beginPath();
+          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 얼굴
+          ctx.fillStyle = i === 4 ? '#8D5524' : '#FDE2C8';
+          ctx.beginPath();
+          ctx.arc(0, -1, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 산타 모자
+          ctx.fillStyle = colors[i];
+          ctx.beginPath();
+          ctx.moveTo(-8, -4);
+          ctx.lineTo(8, -4);
+          ctx.lineTo(0, -20);
+          ctx.closePath();
+          ctx.fill();
+
+          // 모자 방울
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(0, -21, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 눈
+          ctx.fillStyle = '#1E293B';
+          ctx.beginPath();
+          ctx.arc(-2.5, -1, 1.3, 0, Math.PI * 2);
+          ctx.arc(2.5, -1, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+      }
+
+      function drawRock(obs) {
+        ctx.save();
+        ctx.translate(obs.x, obs.y);
+        // 그림자
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(-6, 8, obs.r * 0.95, obs.r * 0.78, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 각진 어두운 돌 (참고 이미지 2)
+        ctx.fillStyle = '#3A3D40';
+        ctx.beginPath();
+        const pts = 7;
+        for (let i = 0; i < pts; i++) {
+          const a = (i / pts) * Math.PI * 2 + obs.seed;
+          const rad = obs.r * (0.82 + Math.sin(i * 3.1 + obs.seed) * 0.16);
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // 하이라이트 면
+        ctx.fillStyle = '#52565A';
+        ctx.beginPath();
+        ctx.arc(-6, -6, obs.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 작은 자갈 점
+        ctx.fillStyle = '#2B2E31';
+        ctx.beginPath();
+        ctx.arc(obs.r * 0.95, -4, 3.5, 0, Math.PI * 2);
+        ctx.arc(obs.r * 0.85, 10, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawTree(obs) {
+        ctx.save();
+        ctx.translate(obs.x, obs.y);
+        // 그림자
+        ctx.fillStyle = 'rgba(10, 40, 20, 0.2)';
+        ctx.beginPath();
+        ctx.arc(-8, 10, obs.r * 1.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 바깥쪽 진한 초록 별 모양 가시
+        const spikes = 13;
+        ctx.fillStyle = '#148A3D';
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+          const a = (i / (spikes * 2)) * Math.PI * 2 - Math.PI / 2;
+          const rad = i % 2 === 0 ? obs.r * 1.28 : obs.r * 0.8;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // 안쪽 밝은 초록 레이어
+        ctx.fillStyle = '#22A852';
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+          const a = (i / (spikes * 2)) * Math.PI * 2 - Math.PI / 2 + 0.12;
+          const rad = i % 2 === 0 ? obs.r * 0.82 : obs.r * 0.48;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // 꼭대기 눈 별
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          const rad = i % 2 === 0 ? obs.r * 0.34 : obs.r * 0.18;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawGift(g, t) {
+        if (g.collected) return;
+        const bob = Math.sin(t * 4 + g.bobOffset) * 2.5;
+        ctx.save();
+        ctx.translate(g.x, g.y + bob);
+
+        // 그림자
+        ctx.fillStyle = 'rgba(0, 40, 80, 0.15)';
+        ctx.beginPath();
+        ctx.ellipse(-4, 6, g.r, g.r * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (g.style === 'round') {
+          ctx.fillStyle = g.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, g.r, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 십자 리본
+          ctx.strokeStyle = g.ribbon;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(-g.r, 0); ctx.lineTo(g.r, 0);
+          ctx.moveTo(0, -g.r); ctx.lineTo(0, g.r);
+          ctx.stroke();
+
+          // 리본 매듭
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(-4.5, -3.5, 4, 0, Math.PI * 2);
+          ctx.arc(4.5, -3.5, 4, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          const s = g.r * 1.85;
+          ctx.fillStyle = g.color;
+          drawRoundedRect(-s / 2, -s / 2, s, s, 4);
+          ctx.fill();
+
+          ctx.fillStyle = g.ribbon;
+          ctx.fillRect(-3, -s / 2, 6, s);
+          ctx.fillRect(-s / 2, -3, s, 6);
+        }
+        ctx.restore();
+      }
+
+      function drawPenguin(p, isDrowning) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle - Math.PI / 2); // 기본 그림이 아래(+Y)를 향함
+        ctx.scale(PENGUIN_DRAW_SCALE, PENGUIN_DRAW_SCALE);
+
+        if (isDrowning) {
+          // 바다에 빠졌을 때 투명한 파란색으로 가라앉는 연출 (참고 이미지 4)
+          ctx.globalAlpha = Math.max(0.2, p.drownTimer / 1.15);
+          const sinkScale = 0.72 + (p.drownTimer / 1.15) * 0.28;
+          ctx.scale(sinkScale, sinkScale);
+        } else {
+          // 그림자
+          ctx.fillStyle = 'rgba(0, 30, 60, 0.18)';
+          ctx.beginPath();
+          ctx.ellipse(0, 4, 22, 18, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const flap = Math.sin(p.flapPhase) * 0.18;
+
+        // 노란 물갈퀴 발 두 개 (뒤쪽)
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.moveTo(-11, -18);
+        ctx.lineTo(-4, -27);
+        ctx.lineTo(-1, -18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(11, -18);
+        ctx.lineTo(4, -27);
+        ctx.lineTo(1, -18);
+        ctx.closePath();
+        ctx.fill();
+
+        // 양쪽 날개 (퍼덕임)
+        ctx.fillStyle = isDrowning ? '#0E4E6E' : '#1E293B';
+        ctx.save();
+        ctx.rotate(-flap);
+        ctx.beginPath();
+        ctx.moveTo(-12, 0);
+        ctx.lineTo(-27, -14);
+        ctx.lineTo(-16, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.rotate(flap);
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(27, -14);
+        ctx.lineTo(16, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // 몸통 (검정/진남색)
+        ctx.fillStyle = isDrowning ? '#0F5C7E' : '#1E293B';
+        ctx.beginPath();
+        ctx.moveTo(-16, -15);
+        ctx.lineTo(16, -15);
+        ctx.lineTo(13, 10);
+        ctx.lineTo(0, 22);
+        ctx.lineTo(-13, 10);
+        ctx.closePath();
+        ctx.fill();
+
+        // 흰 배/머리 테두리
+        ctx.fillStyle = isDrowning ? '#BAE6FD' : '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0, 6, 12.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 노란 부리 (앞쪽)
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.moveTo(-4.5, 17);
+        ctx.lineTo(4.5, 17);
+        ctx.lineTo(0, 27);
+        ctx.closePath();
+        ctx.fill();
+
+        // 빨간 산타 모자 + 흰 방울
+        ctx.fillStyle = isDrowning ? '#38BDF8' : '#DC2626';
+        ctx.beginPath();
+        ctx.moveTo(-9, 9);
+        ctx.quadraticCurveTo(0, 17, 9, 9);
+        ctx.lineTo(0, -10);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0, -11, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function render(nowSec) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const theme = (stageData && stageData.theme) || STAGE_THEMES[0];
+
+        // 테마별 배경
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+        bgGrad.addColorStop(0, theme.bg1);
+        bgGrad.addColorStop(1, theme.bg2);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        if (!stageData) return;
+
+        ctx.save();
+        ctx.translate(w / 2 - cam.x, h / 2 - cam.y);
+
+        // 바다 물결 링
+        ctx.lineWidth = 2.5;
+        for (const r of ripples) {
+          ctx.strokeStyle = `rgba(255, 255, 255, ${Math.max(0, r.alpha)})`;
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 모든 눈/얼음 타일
+        for (const tile of stageData.tiles) {
+          drawTile(tile);
+        }
+
+        // 시작 라인 (테마 색상 배너)
+        drawStripedBanner(stageData.startPos.x, stageData.startPos.y - 28, theme.startA, '#FFFFFF');
+
+        // 도착 라인 (테마 색상 배너) + 응원하는 요정들
+        drawStripedBanner(stageData.finishPos.x, stageData.finishPos.y + 8, theme.finishA, '#FFFFFF');
+        drawElves(stageData.finishPos.x, stageData.finishPos.y, nowSec);
+
+        // 선물
+        for (const g of stageData.gifts) drawGift(g, nowSec);
+
+        // 장애물 (돌, 나무)
+        for (const obs of stageData.obstacles) {
+          if (obs.type === 'rock') drawRock(obs);
+          else drawTree(obs);
+        }
+
+        // 파티클
+        for (const p of particles) {
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // 펭귄
+        drawPenguin(penguin, gameState === 'drowning');
+
+        ctx.restore();
+
+        // 화면 전체 꽃가루 (클리어 축하)
+        for (const c of confetti) {
+          ctx.save();
+          ctx.translate(c.x, c.y);
+          ctx.rotate(c.rot);
+          ctx.fillStyle = c.color;
+          ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+          ctx.restore();
+        }
+      }
+
+      // ============================================================
+      // 11. 메인 루프 시작
+      // ============================================================
+      function loop(ts) {
+        if (!lastFrameTime) lastFrameTime = ts;
+        const dt = Math.min(0.05, (ts - lastFrameTime) / 1000);
+        lastFrameTime = ts;
+
+        update(dt);
+        render(ts / 1000);
+        requestAnimationFrame(loop);
+      }
+
+      // 초기 타이틀 배경용 스테이지 1 미리 로드
+      loadStage(1);
+      stageToast.style.opacity = '0';
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
