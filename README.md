@@ -1,3 +1,6 @@
+<img width="748" height="725" alt="hs3" src="https://github.com/user-attachments/assets/a58c00bf-a298-4a0c-87cb-c1c0a1146eef" />
+<img width="939" height="465" alt="hs2" src="https://github.com/user-attachments/assets/c352a5f8-5a5f-4990-a3d1-c05e402452d4" />
+<img width="584" height="577" alt="hs" src="https://github.com/user-attachments/assets/4ae89740-c756-4972-a2fe-d74903a47812" />
 # 🐧 펭귄 질주 (Penguin Dash)
 
 산타 추적기의 미니게임에서 영감을 받아 만든 브라우저 기반 아케이드 레이싱 게임입니다.  
